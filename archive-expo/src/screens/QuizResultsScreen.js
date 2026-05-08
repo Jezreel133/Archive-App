@@ -105,6 +105,9 @@ export default function QuizResultsScreen({ route, navigation }) {
                     <Text style={styles.statusBadgeText}>{isCorrect ? 'Correct ✓' : 'Incorrect ✕'}</Text>
                   </View>
                   <Text style={styles.userAnswerText}><Text style={{fontWeight: '700'}}>Your Answer:</Text> {userAnswer || 'No answer'}</Text>
+                  {!isCorrect && (
+                    <Text style={[styles.userAnswerText, { color: '#ef4444', marginTop: 4 }]}><Text style={{fontWeight: '700'}}>Correct Answer:</Text> {q.correctAnswer}</Text>
+                  )}
                 </View>
               </View>
             );

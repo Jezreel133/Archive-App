@@ -12,6 +12,9 @@ export default function Landing() {
   const [isSidebarOpen, setSidebarOpen] = useState(false);
   const [notes, setNotes] = useState([]);
   const [isSaving, setIsSaving] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [recordingTarget, setRecordingTarget] = useState(null);
+  const recognitionRef = React.useRef(null);
 
   useEffect(() => {
     fetchNotes();
@@ -30,6 +33,65 @@ export default function Landing() {
       .order('created_at', { ascending: false });
       
     if (data) setNotes(data);
+  };
+
+  const toggleListening = (target) => {
+    if (isListening && recordingTarget === target) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      setRecordingTarget(null);
+      return;
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      alert("Speech Recognition is not supported in your browser. Please use Chrome, Edge, or Safari.");
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+
+    recognition.onresult = (event) => {
+      let finalTranscript = '';
+      for (let i = event.resultIndex; i < event.results.length; ++i) {
+        if (event.results[i].isFinal) {
+          finalTranscript += event.results[i][0].transcript + ' ';
+        }
+      }
+      if (finalTranscript) {
+        if (target === 'title') {
+          setTitle((prev) => prev + finalTranscript);
+        } else {
+          setSubject((prev) => prev + finalTranscript);
+        }
+      }
+    };
+
+    recognition.onerror = (event) => {
+      console.error("Speech recognition error:", event.error);
+      if (event.error === 'not-allowed') {
+        alert("Microphone access denied! Please click the camera/mic icon in your browser's address bar to allow microphone access.");
+      } else if (event.error === 'no-speech') {
+        // Just ignore no-speech, it happens if it's quiet
+      } else {
+        alert(`Microphone error: ${event.error}`);
+      }
+      setIsListening(false);
+    };
+
+    recognition.onend = () => {
+      // It naturally ended
+      setIsListening(false);
+      setRecordingTarget(null);
+    };
+
+    recognitionRef.current = recognition;
+    recognition.start();
+    setRecordingTarget(target);
+    setIsListening(true);
   };
 
   const handleAddNote = async () => {
@@ -97,7 +159,13 @@ export default function Landing() {
             onChange={(e) => setTitle(e.target.value)}
             style={{ fontWeight: '500' }}
           />
-          <Mic className="input-icon right" size={20} color={title.length > 0 ? "var(--primary)" : "#94a3b8"} />
+          <button 
+             onClick={() => toggleListening('title')} 
+             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+             title={isListening && recordingTarget === 'title' ? "Stop listening" : "Start dictating"}
+          >
+             <Mic className="input-icon right" size={20} color={isListening && recordingTarget === 'title' ? "#ef4444" : (title.length > 0 ? "var(--primary)" : "#94a3b8")} />
+          </button>
         </div>
         <div className="divider-line"></div>
         <div className="input-group" style={{ height: '140px', alignItems: 'flex-start' }}>
@@ -111,7 +179,13 @@ export default function Landing() {
              <span style={{ fontSize: '11px', color: charCount >= 100 ? 'var(--success)' : 'var(--text-muted)' }}>
                {charCount}/100
              </span>
-             <Mic className="input-icon right-bottom" size={20} color="#94a3b8" style={{ position: 'static' }}/>
+             <button 
+               onClick={() => toggleListening('subject')} 
+               style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+               title={isListening && recordingTarget === 'subject' ? "Stop listening" : "Start dictating"}
+             >
+               <Mic className="input-icon right-bottom" size={20} color={isListening && recordingTarget === 'subject' ? "#ef4444" : "#94a3b8"} style={{ position: 'static' }}/>
+             </button>
           </div>
         </div>
       </div>

@@ -4,11 +4,13 @@ import { User, ChevronRight, CheckCircle2 } from 'lucide-react-native';
 import { supabase } from '../lib/supabase';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
+import ProfileSidebar from '../components/ProfileSidebar';
 
 export default function QuizListScreen({ navigation }) {
   const [quizzes, setQuizzes] = useState([]);
   const [history, setHistory] = useState({});
   const [loading, setLoading] = useState(true);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -50,10 +52,6 @@ export default function QuizListScreen({ navigation }) {
     setLoading(false);
   };
 
-  const handleLogout = async () => {
-    await supabase.auth.signOut();
-  };
-
   const renderQuiz = ({ item }) => {
     const isCompleted = !!history[item.id];
     const completedScore = isCompleted ? history[item.id].score : 0;
@@ -91,7 +89,7 @@ export default function QuizListScreen({ navigation }) {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.profileBtn} onPress={handleLogout}>
+        <TouchableOpacity style={styles.profileBtn} onPress={() => setIsProfileOpen(true)}>
           <User size={20} color="#475569" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>QUIZZES</Text>
@@ -114,6 +112,11 @@ export default function QuizListScreen({ navigation }) {
             </View>
           )
         }
+      />
+
+      <ProfileSidebar 
+        visible={isProfileOpen} 
+        onClose={() => setIsProfileOpen(false)} 
       />
     </SafeAreaView>
   );

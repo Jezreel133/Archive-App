@@ -1,15 +1,111 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, FlatList, Alert } from 'react-native';
-import { User, Mic, Plus, ChevronRight } from 'lucide-react-native';
+import { User, Mic, Plus, ChevronRight, Square } from 'lucide-react-native';
 import { supabase } from '../lib/supabase';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { generateQuizFromNote } from '../lib/gemini';
+import ProfileSidebar from '../components/ProfileSidebar';
+import { Audio } from 'expo-av';
+import * as FileSystem from 'expo-file-system/legacy';
 
 export default function LandingScreen({ navigation }) {
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState('');
   const [notes, setNotes] = useState([]);
   const [isSaving, setIsSaving] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [recording, setRecording] = useState(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [recordingTarget, setRecordingTarget] = useState(null); // 'title' or 'subject'
+  const subjectInputRef = React.useRef(null);
+
+  const startRecording = async (target) => {
+    try {
+      const permission = await Audio.requestPermissionsAsync();
+      if (permission.status !== 'granted') {
+        Alert.alert('Permission Denied', 'Please grant microphone permissions to dictate notes.');
+        return;
+      }
+
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: true,
+        playsInSilentModeIOS: true,
+      });
+
+      const { recording } = await Audio.Recording.createAsync(
+        Audio.RecordingOptionsPresets.HIGH_QUALITY
+      );
+      
+      setRecordingTarget(target);
+      setRecording(recording);
+      setIsRecording(true);
+    } catch (err) {
+      console.error('Failed to start recording', err);
+      Alert.alert('Error', 'Failed to start recording');
+    }
+  };
+
+  const stopRecording = async () => {
+    if (!recording) return;
+
+    try {
+      setIsRecording(false);
+      setIsTranscribing(true);
+      await recording.stopAndUnloadAsync();
+      
+      const uri = recording.getURI();
+      setRecording(null);
+
+      // Send to Supabase Edge Function using multipart upload
+      const response = await FileSystem.uploadAsync(
+        `${process.env.EXPO_PUBLIC_SUPABASE_URL}/functions/v1/transcribe-audio`,
+        uri,
+        {
+          httpMethod: 'POST',
+          uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+          fieldName: 'audio',
+          headers: {
+            Authorization: `Bearer ${process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY}`,
+          },
+        }
+      );
+
+      if (response.status !== 200) {
+        let errorMsg = response.body;
+        try {
+          const parsed = JSON.parse(response.body);
+          if (parsed.error) errorMsg = parsed.error;
+        } catch (e) {}
+        console.error("Transcription error:", errorMsg);
+        Alert.alert("Transcription Failed", errorMsg);
+      } else {
+        const data = JSON.parse(response.body);
+        if (data && data.text) {
+          if (recordingTarget === 'title') {
+             setTitle((prev) => prev + (prev.length > 0 ? ' ' : '') + data.text);
+          } else {
+             setSubject((prev) => prev + (prev.length > 0 ? ' ' : '') + data.text);
+          }
+        }
+      }
+      
+    } catch (err) {
+      console.error('Failed to stop/transcribe', err);
+      Alert.alert('Error', 'Failed to transcribe audio');
+    } finally {
+      setIsTranscribing(false);
+      setRecordingTarget(null);
+    }
+  };
+
+  const toggleRecording = (target) => {
+    if (isRecording && recordingTarget === target) {
+      stopRecording();
+    } else if (!isRecording) {
+      startRecording(target);
+    }
+  };
 
   useEffect(() => {
     fetchNotes();
@@ -64,10 +160,6 @@ export default function LandingScreen({ navigation }) {
     setIsSaving(false);
   };
 
-  const handleLogout = async () => {
-    await supabase.auth.signOut();
-  };
-
   const renderNote = ({ item }) => (
     <TouchableOpacity 
       style={styles.noteItem}
@@ -81,7 +173,7 @@ export default function LandingScreen({ navigation }) {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.profileBtn} onPress={handleLogout}>
+        <TouchableOpacity style={styles.profileBtn} onPress={() => setIsProfileOpen(true)}>
           <User size={20} color="#475569" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>ARCHIVE</Text>
@@ -97,11 +189,21 @@ export default function LandingScreen({ navigation }) {
             value={title}
             onChangeText={setTitle}
           />
-          <Mic size={20} color={title.length > 0 ? "#2563eb" : "#94a3b8"} />
+          {isTranscribing && recordingTarget === 'title' ? (
+            <Text style={{ fontSize: 11, color: '#94a3b8', marginRight: 8 }}>Transcribing...</Text>
+          ) : null}
+          <TouchableOpacity onPress={() => toggleRecording('title')} disabled={isTranscribing && recordingTarget !== 'title'}>
+            {isRecording && recordingTarget === 'title' ? (
+              <Square size={20} color="#ef4444" fill="#ef4444" />
+            ) : (
+              <Mic size={20} color={title.length > 0 && !isTranscribing ? "#2563eb" : "#94a3b8"} />
+            )}
+          </TouchableOpacity>
         </View>
         <View style={styles.divider} />
         <View style={styles.subjectGroup}>
           <TextInput
+            ref={subjectInputRef}
             style={styles.inputSubject}
             placeholder="Subject here"
             placeholderTextColor="#cbd5e1"
@@ -111,9 +213,15 @@ export default function LandingScreen({ navigation }) {
           />
           <View style={styles.subjectBottomRow}>
             <Text style={{ fontSize: 11, color: subject.length >= 100 ? '#22c55e' : '#94a3b8' }}>
-              {subject.length}/100
+              {isTranscribing && recordingTarget === 'subject' ? 'Transcribing...' : `${subject.length}/100`}
             </Text>
-            <Mic size={20} color="#94a3b8" />
+            <TouchableOpacity onPress={() => toggleRecording('subject')} disabled={isTranscribing && recordingTarget !== 'subject'}>
+              {isRecording && recordingTarget === 'subject' ? (
+                <Square size={20} color="#ef4444" fill="#ef4444" />
+              ) : (
+                <Mic size={20} color={isTranscribing && recordingTarget === 'subject' ? "#cbd5e1" : "#94a3b8"} />
+              )}
+            </TouchableOpacity>
           </View>
         </View>
       </View>
@@ -135,6 +243,11 @@ export default function LandingScreen({ navigation }) {
         keyExtractor={item => item.id}
         renderItem={renderNote}
         contentContainerStyle={{ paddingBottom: 20 }}
+      />
+
+      <ProfileSidebar 
+        visible={isProfileOpen} 
+        onClose={() => setIsProfileOpen(false)} 
       />
     </SafeAreaView>
   );
