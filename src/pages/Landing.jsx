@@ -3,6 +3,7 @@ import { User, Mic, Plus, ChevronRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
 import { supabase } from '../lib/supabase';
+import { generateQuizFromNote } from '../lib/gemini';
 
 export default function Landing() {
   const navigate = useNavigate();
@@ -48,9 +49,22 @@ export default function Landing() {
     if (error) {
       alert("Error saving note: " + error.message);
     } else if (data) {
-      setNotes([data[0], ...notes]);
+      const newNote = data[0];
+      setNotes([newNote, ...notes]);
       setTitle('');
       setSubject('');
+      
+      try {
+        const questions = await generateQuizFromNote(newNote.title, newNote.subject);
+        await supabase.from('quizzes').insert([{
+          note_id: newNote.id,
+          user_id: user.id,
+          title: `Quiz: ${newNote.title}`,
+          questions: questions
+        }]);
+      } catch (err) {
+        console.error("Failed to auto-generate quiz:", err);
+      }
     }
     setIsSaving(false);
   };

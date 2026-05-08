@@ -3,6 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Alert 
 import { ArrowLeft, User, Mic, Trash2, Edit3, Save, X } from 'lucide-react-native';
 import { supabase } from '../lib/supabase';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { generateQuizFromNote } from '../lib/gemini';
 
 export default function NoteViewScreen({ route, navigation }) {
   const [currentNote, setCurrentNote] = useState(route.params?.note);
@@ -10,6 +11,7 @@ export default function NoteViewScreen({ route, navigation }) {
   const [editTitle, setEditTitle] = useState(currentNote?.title || '');
   const [editSubject, setEditSubject] = useState(currentNote?.subject || '');
   const [isSaving, setIsSaving] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
 
   if (!currentNote) {
     return (
@@ -49,6 +51,30 @@ export default function NoteViewScreen({ route, navigation }) {
       setCurrentNote({ ...currentNote, title: editTitle, subject: editSubject });
       setIsEditing(false);
     }
+  };
+
+  const handleMakeQuiz = async () => {
+    setIsGenerating(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      const questions = await generateQuizFromNote(currentNote.title, currentNote.subject);
+      
+      const { data, error } = await supabase.from('quizzes').insert([{
+        note_id: currentNote.id,
+        user_id: user.id,
+        title: `Quiz: ${currentNote.title}`,
+        questions: questions
+      }]).select();
+
+      if (error) throw error;
+      
+      // Navigate to the newly created quiz
+      navigation.navigate('QuizSession', { quiz: data[0] });
+    } catch (err) {
+      console.error("Failed to generate quiz:", err);
+      Alert.alert("Error", "Failed to generate quiz. Please check your API key.");
+    }
+    setIsGenerating(false);
   };
 
   return (
@@ -106,8 +132,8 @@ export default function NoteViewScreen({ route, navigation }) {
           </>
         ) : (
           <>
-            <TouchableOpacity style={styles.quizBtn}>
-              <Text style={styles.quizBtnText}>Make a Quiz</Text>
+            <TouchableOpacity style={styles.quizBtn} onPress={handleMakeQuiz} disabled={isGenerating}>
+              <Text style={styles.quizBtnText}>{isGenerating ? 'Generating...' : 'Make a Quiz'}</Text>
             </TouchableOpacity>
             <View style={styles.actionRow}>
               <TouchableOpacity style={styles.editBtn} onPress={() => setIsEditing(true)}>

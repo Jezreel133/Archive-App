@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { ArrowLeft, User, Mic, Trash2, Edit3, Save, X } from 'lucide-react';
+import { ArrowLeft, User, Mic, Trash2, Edit3, Save, X, Loader2 } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
 import { supabase } from '../lib/supabase';
+import { generateQuizFromNote } from '../lib/gemini';
 
 export default function NoteView() {
   const navigate = useNavigate();
@@ -17,6 +18,7 @@ export default function NoteView() {
   const [editTitle, setEditTitle] = useState(currentNote?.title || '');
   const [editSubject, setEditSubject] = useState(currentNote?.subject || '');
   const [isSaving, setIsSaving] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
 
   if (!currentNote) {
     return (
@@ -58,6 +60,30 @@ export default function NoteView() {
     setEditTitle(currentNote.title);
     setEditSubject(currentNote.subject);
     setIsEditing(false);
+  };
+
+  const handleMakeQuiz = async () => {
+    setIsGenerating(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      const questions = await generateQuizFromNote(currentNote.title, currentNote.subject);
+      
+      const { data, error } = await supabase.from('quizzes').insert([{
+        note_id: currentNote.id,
+        user_id: user.id,
+        title: `Quiz: ${currentNote.title}`,
+        questions: questions
+      }]).select();
+
+      if (error) throw error;
+      
+      // Navigate to the newly created quiz
+      navigate(`/quiz/${data[0].id}/session`, { state: { quiz: data[0] } });
+    } catch (err) {
+      console.error("Failed to generate quiz:", err);
+      alert("Error: " + err.message);
+    }
+    setIsGenerating(false);
   };
 
   return (
@@ -134,10 +160,11 @@ export default function NoteView() {
           <>
             <button 
               className="btn-primary" 
-              style={{ width: 'auto', padding: '12px 24px', borderRadius: '8px', flex: 1 }}
-              onClick={() => navigate('/quiz/1/session')}
+              style={{ width: 'auto', padding: '12px 24px', borderRadius: '8px', flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px' }}
+              onClick={handleMakeQuiz}
+              disabled={isGenerating}
             >
-              Make a Quiz
+              {isGenerating ? <><Loader2 size={16} className="animate-spin" /> Generating...</> : 'Make a Quiz'}
             </button>
             <div style={{ display: 'flex', gap: '8px' }}>
               <button onClick={() => setIsEditing(true)} className="icon-button" style={{ backgroundColor: '#e0f2fe', padding: '12px', borderRadius: '8px' }}>

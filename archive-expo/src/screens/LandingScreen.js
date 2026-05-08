@@ -3,6 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, FlatList, Alert } 
 import { User, Mic, Plus, ChevronRight } from 'lucide-react-native';
 import { supabase } from '../lib/supabase';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { generateQuizFromNote } from '../lib/gemini';
 
 export default function LandingScreen({ navigation }) {
   const [title, setTitle] = useState('');
@@ -46,6 +47,19 @@ export default function LandingScreen({ navigation }) {
       setNotes([data[0], ...notes]);
       setTitle('');
       setSubject('');
+      
+      // Auto-generate quiz in the background
+      try {
+        const questions = await generateQuizFromNote(data[0].title, data[0].subject);
+        await supabase.from('quizzes').insert([{
+          note_id: data[0].id,
+          user_id: user.id,
+          title: `Quiz: ${data[0].title}`,
+          questions: questions
+        }]);
+      } catch (err) {
+        console.error("Failed to auto-generate quiz:", err);
+      }
     }
     setIsSaving(false);
   };
